@@ -182,7 +182,7 @@ docker run -d --name pubsub_latency_sub --network host \
   pynaoqi:test python2.7 /app/pubsub_latency.py sub
 ```
 
-**2. Arranca el publicador de timestamps:**
+**2. Arranca el publicador de contador:**
 
 ```bash
 docker run --rm --network host \
@@ -191,17 +191,24 @@ docker run --rm --network host \
   pynaoqi:test python2.7 /app/pubsub_latency.py pub
 ```
 
-Salida esperada del suscriptor:
+El publicador escribe un contador incremental en `example/latency/seq` cada 0.5 s. El suscriptor mide el intervalo entre llegadas (latencia relativa) y su desviación estándar (jitter). Salida esperada del suscriptor (los valores numéricos son ilustrativos):
+
 ```
-[SUSCRIBED] example/latency/ts = 1733936400000000  latencia = 1250 us  (muestra 1)
-[SUSCRIBED] example/latency/ts = 1733936400500000  latencia = 980 us   (muestra 2)
+Conectado a ALMemory en 127.0.0.1:9559
+Suscrito a eventos de 'example/latency/seq'.
 ...
-[STATS] ultimas 20 muestras: latencia_media = 1100.0 us, jitter = 150.0 us
-[RESUMEN] latencia_media = 1100.0 us
-[RESUMEN] latencia_min = 800 us
-[RESUMEN] latencia_max = 1400 us
-[RESUMEN] jitter (desv. est.) = 150.0 us
+[SUSCRIBED] example/latency/seq = 1  llegada = 501234 us  (muestra 2)
+[SUSCRIBED] example/latency/seq = 2  llegada = 498765 us  (muestra 3)
+...
+[STATS] ultimas 20 llegadas: intervalo_medio = 500.0 us, jitter = 3.2 us
+[RESUMEN] N intervalos medidos.
+[RESUMEN] intervalo_medio = 500.0 us
+[RESUMEN] intervalo_min = 495 us
+[RESUMEN] intervalo_max = 508 us
+[RESUMEN] jitter (desv. est.) = 3.2 us
 ```
+
+> Nota: el script mide el **intervalo entre llegadas** (no un timestamp absoluto), porque ALMemory en NAOqi 2.1 puede truncar enteros a 32 bits.
 
 ### [![Ejemplo 4](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml) Ejemplo 4: ALBroker (modulos Python como servicios remotos)
 

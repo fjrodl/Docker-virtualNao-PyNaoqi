@@ -1,10 +1,59 @@
-# Docker_Nao_Robot
+# Docker-virtualNao-PyNaoqi
 
-Gracias a este proyecto es posible operar el robot [NAO-V5](http://doc.aldebaran.com/2-1/family/robots/dimensions_robot.html) de Aldebaran mediante el framework Naoqi, que solo ejecuta comandos en Python 2.7. Este framework (obsoleto desde 2020 junto con su versión de Python) no es ejecutable en dispositivos nuevos, y menos aún en arquitecturas ARM. Gracias a estos dos contenedores Docker y al entorno de desarrollo basado en [SpecialK](https://gitlab.com/Tetsuo-tek/SpecialK.git)/[SkRobot](https://gitlab.com/Tetsuo-tek/SkRobot.git) se ha logrado recrear un Nao virtual que integra el SDK naoqi_amd64 y un entorno de desarrollo con Python 2.7 y pynaoqi. En las carpetas `naoqi_virtual` y `naoqi_pySketch` se proporcionan los Dockerfiles que emulan un sistema Linux con arquitectura amd64. Simplemente construye estos dos Dockerfiles para crear una imagen ejecutable que dé vida a dos contenedores separados. A continuación se explica paso a paso cómo crear ambos contenedores.
+[![CI - Ejemplo 1: pub/sub contador](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-1-pubsub.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-1-pubsub.yml)
+[![CI - Ejemplo 2: latencia y jitter](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-2-latency.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-2-latency.yml)
+[![CI - Ejemplo 3: subscribeToEvent](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-3-subscribe-event.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-3-subscribe-event.yml)
+[![CI - Ejemplo 4: ALBroker](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml)
+[![CI - Ejemplo 5: multihilo con ALMemory](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-5-multithread.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-5-multithread.yml)
 
-## Descarga del repositorio y los binarios del SDK
+## Propósito y objetivos docentes
 
-Los tarballs del SDK de NAOqi (~310 MB en total) están almacenados con [Git LFS](https://git-lfs.github.com/) y no vienen incluidos en el clon superficial. Antes de construir cualquier imagen, descárgalos:
+Este repositorio permite operar el robot [NAO-V5](http://doc.aldebaran.com/2-1/family/robots/dimensions_robot.html) de Aldebaran mediante el framework **NAOqi**, que solo se ejecuta con **Python 2.7**. Ese framework (obsoleto desde 2020, junto con su versión de Python) no es ejecutable en dispositivos nuevos y, menos aún, en arquitecturas ARM.
+
+Mediante dos contenedores Docker y un entorno de desarrollo basado en [SpecialK](https://gitlab.com/Tetsuo-tek/SpecialK.git)/[SkRobot](https://gitlab.com/Tetsuo-tek/SkRobot.git) se recrea un **NAO virtual** que integra el SDK `naoqi_amd64` y un entorno de desarrollo con Python 2.7 y `pynaoqi`.
+
+Objetivos docentes:
+- Comprender el middleware robótico NAOqi (ALMemory, `subscribeToEvent`, ALBroker, concurrencia) y compararlo con ROS 2.
+- Practicar reproducibilidad de entornos legados mediante contenedores Docker.
+- Introducir integración continua (CI), pruebas automatizadas y observación de latencia/jitter.
+- Servir de base para las prácticas de **middleware para el diseño de software en robots** del máster universitario en Robótica e Inteligencia Artificial de la [Universidad de León](https://www.unileon.es/estudiantes/oferta-academica/masteres/mu-robotica-e-inteligencia-artificial/plan-estudios?id=1751007&cursoa=2026&te=M).
+
+> Esta documentación es **docente**. La Wiki amplía cada tema con explicaciones, diagramas y límites. La **actividad 6** (latencia y jitter con distintos tamaños de payload) se documenta como **trabajo pendiente del alumnado** y **no** se resuelve aquí.
+
+## Arquitectura
+
+El repositorio define **dos imágenes** que se ejecutan como **dos contenedores** comunicados por el puerto `9559` (NAOqi).
+
+```mermaid
+flowchart LR
+    subgraph Host["Máquina anfitriona (amd64)"]
+        V["Contenedor virtual_nao<br/>imagen nao<br/>NAOqi SDK 2.1.4.13<br/>escucha en :9559"]
+        P["Contenedor naoqi_pySketch<br/>imagen pynaoqi<br/>Python 2.7 + pynaoqi<br/>scripts de work/"]
+    end
+    P -- "ALProxy / qi (tcp, puerto 9559)" --> V
+    LFS["Git LFS<br/>tarballs del SDK"] -.-> V
+    LFS -.-> P
+```
+
+**Texto alternativo del diagrama:** dos contenedores en la máquina anfitriona; el contenedor `virtual_nao` ejecuta el SDK NAOqi y escucha en el puerto 9559; el contenedor `naoqi_pySketch` ejecuta Python 2.7 con pynaoqi y se conecta al NAO virtual mediante ALProxy/qi; los tarballs del SDK se obtienen con Git LFS.
+
+| Componente | Carpeta | Imagen | Puerto | Rol |
+|---|---|---|---|---|
+| NAO virtual | `naoqi_virtual/` | `nao` | `9559` | Ejecuta el SDK NAOqi 2.1.4.13 (amd64) |
+| Entorno de desarrollo | `naoqi_pySketch/` | `pynaoqi` | — | Python 2.7 + pynaoqi + PySketch/pck; ejecuta los ejemplos |
+
+## Requisitos
+
+- Docker (con soporte para `buildx` y `--platform linux/amd64`).
+- Git y **Git LFS** (los tarballs del SDK se almacenan en LFS).
+- Arquitectura **amd64** (o emulación amd64): el SDK y la imagen base `python:2.7` son **solo amd64**; construir para `arm64` no funcionará.
+- ~310 MB de tarballs del SDK (según `PLAN.md`; descargados con `git lfs pull`). *(tamaño inferido, no verificado localmente)*
+
+## Instalación y ejecución Docker
+
+### 1. Descarga del repositorio y los binarios del SDK (Git LFS)
+
+Los tarballs del SDK (~310 MB en total, según `PLAN.md`) están almacenados con [Git LFS](https://git-lfs.github.com/) y no vienen incluidos en el clon superficial. Antes de construir cualquier imagen, descárgalos:
 
 ```bash
 # 1. Clona el repositorio
@@ -26,56 +75,36 @@ naoqi_pySketch/pynaoqi-python2.7-2.1.4.13-linux64.tar.gz: gzip compressed data, 
 
 Si `git lfs` no está instalado, instálalo primero ([instrucciones](https://git-lfs.github.com/)). Sin los binarios reales, la extracción con `tar` fallará durante el `docker build`.
 
-## Creación del contenedor naoqi_virtual
-
-Entra en la carpeta naoqi_virtual y ejecuta el siguiente comando para crear la imagen:
+### 2. Creación del contenedor `naoqi_virtual`
 
 ```bash
 cd naoqi_virtual
-
 docker buildx build --platform linux/amd64 -t nao .
-```
-
-Una vez creada la imagen, ejecuta el comando para crear el contenedor exponiendo el puerto 9559 en el que escucha el Nao:
-
-```bash
 docker run -it --name virtual_nao -p 9559:9559 nao
 ```
 
-Al ejecutar este comando, el contenedor se iniciará y se ejecutará automáticamente el Nao virtual.
+Al ejecutar este comando, el contenedor se inicia y ejecuta automáticamente el NAO virtual.
 
-## Creación del contenedor naoqi_pySketch
-
-Entra en la carpeta naoqi_pySketch y ejecuta el siguiente comando para crear la imagen:
+### 3. Creación del contenedor `naoqi_pySketch`
 
 ```bash
+cd naoqi_pySketch
 docker buildx build --platform linux/amd64 -t pynaoqi .
+# Monta la carpeta de trabajo del repositorio en /app del contenedor
+docker run -it --name naoqi_pySketch -v "$(pwd)/work:/app" pynaoqi
 ```
 
-Ahora procedemos a crear el contenedor habilitando la carpeta de trabajo como punto de comunicación entre la máquina anfitriona y el contenedor, con el comando que se muestra a continuación:
+> Los ejemplos de más abajo se ejecutan **desde la raíz del repositorio** y montan `$(pwd)/naoqi_pySketch/work:/app`. Ajusta la ruta del montaje según desde dónde lances el contenedor.
 
-```bash
-docker run -it --name naoqi_pySketch -v /ruta_absoluta/trabajo:/app pynaoqi
-```
-
-Si has seguido los pasos correctamente, todo estará listo, solo te deseamos mucha diversión.
-
-## Comprobar que el virtual Nao funciona
+### 4. Comprobar que el NAO virtual funciona
 
 Desde la carpeta `naoqi_virtual`:
 
 ```bash
-# Arranca el Nao virtual en segundo plano
 docker run -d --name virtual_nao_check -p 9559:9559 nao
-
-# Espera unos segundos y verifica que ALMemory esté registrado
 sleep 5
 docker logs virtual_nao_check 2>&1 | grep -E "NAOqi version|ALMemory|ServiceDirectory listener"
-
-# Verifica que el puerto 9559 está abierto
 ss -tlnp | grep 9559
-
-# Detén y limpia el contenedor de prueba
 docker stop virtual_nao_check && docker rm virtual_nao_check
 ```
 
@@ -86,20 +115,55 @@ Resultado esperado en los logs:
 [I] ... qimessaging.servicedirectory: Registered Service "ALMemory" (#4)
 ```
 
-## Publish / Subscribe con ALMemory
+## Tabla de ejemplos
 
-Hay seis ejemplos completos de publish/subscribe en la carpeta `naoqi_pySketch/work/`:
+| # | Nombre / ruta comprobada | Concepto | Workflow CI | Documentación |
+|---|---|---|---|---|
+| 1 | `naoqi_pySketch/work/pubsub_publisher.py` + `pubsub_subscriber.py` (+ `nao_memory_callback.py`) | Publish/Subscribe básico en ALMemory (contador) | `ci-example-1-pubsub.yml` | [Ejemplo 1](#ejemplo-1-contador-pubsub-básico) |
+| 2 | `naoqi_pySketch/work/pubsub_latency.py` | Latencia y jitter por intervalos de llegada | `ci-example-2-latency.yml` | [Ejemplo 2](#ejemplo-2-latencia-y-jitter) |
+| 3 | `naoqi_pySketch/work/subscribe_event.py` (+ `nao_subscribe_event_callback.py`) | `subscribeToEvent` (eventos de ALMemory) | `ci-example-3-subscribe-event.yml` | [Ejemplo 3](#ejemplo-3-subscribetoevent) |
+| 4 | `naoqi_pySketch/work/nao_broker_demo.py` (+ `nao_broker_module.py`) | Servicio remoto con `qi` (`listenStandalone`/`registerService`) | `ci-example-4-albroker.yml` | [Ejemplo 4](#ejemplo-4-servicio-remoto-albroker) |
+| 5 | `naoqi_pySketch/work/nao_multiprocessing_demo.py` | Multihilo/multiproceso con ALMemory (colas + lock) | `ci-example-5-multithread.yml` | [Ejemplo 5](#ejemplo-5-multihilo-con-almemory) |
+| 6 | `naoqi_pySketch/work/pubsub_payload.py` | Latencia y jitter con distintos tamaños de payload | **sin CI** (actividad pendiente) | [Ejemplo 6](#ejemplo-6-actividad-pendiente) |
 
-- [![Ejemplo 1](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-1-pubsub.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-1-pubsub.yml) `pubsub_publisher.py` / `pubsub_subscriber.py` — ejemplo 1: contador creciente publicado en `example/test/counter`.
-- [![Ejemplo 2](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-2-latency.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-2-latency.yml) `pubsub_latency.py` — ejemplo 2: medición de **latencia y jitter** mediante intervalos de llegada en `example/latency/seq`.
-- [![Ejemplo 3](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-3-subscribe-event.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-3-subscribe-event.yml) `subscribe_event.py` (+ `nao_subscribe_event_callback.py`) — ejemplo 3: **subscribeToEvent**, suscripcion a eventos de ALMemory en `example/subscribe_event/demo`.
-- [![Ejemplo 4](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml) `nao_broker_demo.py` (+ `nao_broker_module.py`) — ejemplo 4: **ALBroker**, modulos Python como servicios remotos.
-- [![Ejemplo 5](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-5-multithread.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-5-multithread.yml) `nao_multiprocessing_demo.py` — ejemplo 5: **multihilo / multiproceso** con ALMemory (ROS 2 vs NAOqi).
-- `pubsub_payload.py` — ejemplo 6: **latencia y jitter con diferentes tamaños de payload** (sin accion de GitHub Actions asociada).
+> Los badges de la cabecera reflejan el **estado de los workflows** en GitHub; su resultado no se ha verificado localmente en este entorno (no se construyen imágenes ni se ejecutan los ejemplos aquí).
 
-### [![Ejemplo 1](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-1-pubsub.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-1-pubsub.yml) Ejemplo 1: contador (pub/sub básico)
+## CI/CD
 
-**1. Arranca el virtual Nao (servidor):**
+**Integración continua (CI) — implementada.** Cinco workflows en `.github/workflows/` (ejemplos 1–5) se disparan en `push` y `pull_request` hacia `main`. Cada uno:
+- hace checkout con LFS (`lfs: true`);
+- construye las imágenes `nao:test` y `pynaoqi:test` (`--platform linux/amd64`);
+- arranca el NAO virtual y espera al puerto `9559`;
+- ejecuta el ejemplo y **verifica la salida** con `grep` sobre cadenas concretas;
+- limpia contenedores con `if: always()`.
+
+**Entrega y despliegue continuos (Delivery/Deployment) — no implementados.** El repositorio **no** define publicación de imágenes, despliegue ni entornos. Las secciones de la Wiki describen la diferencia entre CI, entrega continua y despliegue continuo, y proponen (como **propuesta**, no implementada) cómo se añadiría entrega continua. Una CI satisfactoria **no** autoriza por sí sola un despliegue sobre hardware físico.
+
+## Pruebas
+
+La verificación de CI es de tipo **smoke/funcional de integración**: comprueba que los contenedores se construyen, que NAOqi arranca y que los scripts producen las cadenas esperadas en los logs. No hay pruebas unitarias formales ni una batería de regresión automatizada. Los límites de validez (SIL frente a HIL y robot físico) se explican en la Wiki.
+
+## Rendimiento
+
+El ejemplo 2 mide **latencia relativa** (intervalo entre llegadas) y **jitter** (desviación estándar de esos intervalos). El ejemplo 6 propone estudiar el compromiso al variar el tamaño del payload. Estas mediciones se obtienen en un entorno **virtualizado (SIL)**, sin garantías de tiempo real; no deben interpretarse como prestaciones del robot físico. Ver «Continuous Performance Testing» en la Wiki.
+
+## Seguridad y limitaciones del software legado
+
+- **Software legado:** NAOqi 2.1.4.13 y Python 2.7 están fuera de soporte; la imagen base `python:2.7` se apoya en Debian buster (EOL, *según los Dockerfiles y `PLAN.md`; pendiente de fuente primaria*), con repositorios movidos a `archive.debian.org`. El SDK es **propietario** y solo binario (amd64).
+- **Contenedores:** el contenedor `naoqi_virtual` **sí arranca NAOqi como daemon dentro del contenedor** (`CMD [.../naoqi]`), pero se ejecuta **aislado**: no se conecta a un robot físico ni actúa sobre hardware. Los ejemplos se validan contra el contenedor NAO virtual en localhost, no contra el robot real.
+- **CI/CD:** los workflows actuales no declaran `permissions:` explícitas ni fijan las acciones por SHA; son mejoras a considerar (documentadas como recomendaciones en la Wiki, sin modificar los workflows).
+
+## Actividad 6 — pendiente
+
+La **actividad 6** consiste en medir latencia y jitter con **diferentes tamaños de payload** en ALMemory (script `pubsub_payload.py`, sin workflow de CI). Se documenta aquí como **trabajo del alumnado**; este repositorio **no** incluye su solución (ni workflow, ni evaluador, ni umbrales definitivos).
+
+## Ejemplos
+
+Las órdenes siguientes asumen que la imagen `pynaoqi:test` está construida y que el NAO virtual está accesible en `127.0.0.1:9559`. Se ejecutan desde la raíz del repositorio (`Docker-virtualNao-PyNaoqi/`).
+
+### Ejemplo 1: contador (pub/sub básico)
+
+**1. Arranca el NAO virtual (servidor):**
 
 ```bash
 cd naoqi_virtual
@@ -108,8 +172,6 @@ sleep 5
 ```
 
 **2. Arranca el suscriptor:**
-
-Desde la raíz del repositorio (`Docker-virtualNao-PyNaoqi/`):
 
 ```bash
 docker run -d --name pubsub_subscriber --network host \
@@ -150,7 +212,46 @@ El suscriptor recibirá cada valor mediante su callback de NAOqi:
 [SUSCRIBED] example/test/counter = 2  (mensaje: ...)
 ```
 
-## Flujo del ejemplo subscribeToEvent (ejemplo 3)
+### Ejemplo 2: latencia y jitter
+
+**1. Arranca el suscriptor de latencia:**
+
+```bash
+docker run -d --name pubsub_latency_sub --network host \
+  -v $(pwd)/naoqi_pySketch/work:/app \
+  -e PYTHONPATH=/app:/naoqi/pynaoqi-python2.7-2.1.4.13-linux64 \
+  pynaoqi:test python2.7 /app/pubsub_latency.py sub
+```
+
+**2. Arranca el publicador de contador:**
+
+```bash
+docker run --rm --network host \
+  -v $(pwd)/naoqi_pySketch/work:/app \
+  -e PYTHONPATH=/app:/naoqi/pynaoqi-python2.7-2.1.4.13-linux64 \
+  pynaoqi:test python2.7 /app/pubsub_latency.py pub
+```
+
+El publicador escribe un contador incremental en `example/latency/seq` cada 0.5 s. El suscriptor mide el intervalo entre llegadas (latencia relativa) y su desviación estándar (jitter). Salida esperada del suscriptor (los valores numéricos son ilustrativos):
+
+```
+Conectado a ALMemory en 127.0.0.1:9559
+Suscrito a eventos de 'example/latency/seq'.
+...
+[SUSCRIBED] example/latency/seq = 1  llegada = 501234 us  (muestra 2)
+[SUSCRIBED] example/latency/seq = 2  llegada = 498765 us  (muestra 3)
+...
+[STATS] ultimas 20 llegadas: intervalo_medio = 500.0 us, jitter = 3.2 us
+[RESUMEN] N intervalos medidos.
+[RESUMEN] intervalo_medio = 500.0 us
+[RESUMEN] intervalo_min = 495 us
+[RESUMEN] intervalo_max = 508 us
+[RESUMEN] jitter (desv. est.) = 3.2 us
+```
+
+> Nota: el script mide el **intervalo entre llegadas** (no un timestamp absoluto), porque ALMemory en NAOqi 2.1 puede truncar enteros a 32 bits.
+
+### Ejemplo 3: subscribeToEvent
 
 ```mermaid
 sequenceDiagram
@@ -171,73 +272,36 @@ sequenceDiagram
     S->>A: unsubscribeToEvent(clave, modulo)  (Ctrl+C)
 ```
 
-### [![Ejemplo 2](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-2-latency.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-2-latency.yml) Ejemplo 2: latencia y jitter
-
-**1. Arranca el suscriptor de latencia:**
-
-```bash
-docker run -d --name pubsub_latency_sub --network host \
-  -v $(pwd)/naoqi_pySketch/work:/app \
-  -e PYTHONPATH=/app:/naoqi/pynaoqi-python2.7-2.1.4.13-linux64 \
-  pynaoqi:test python2.7 /app/pubsub_latency.py sub
-```
-
-**2. Arranca el publicador de timestamps:**
+**Texto alternativo:** el suscriptor se conecta a ALMemory, registra un callback con `subscribeToEvent`; un hilo interno publica valores que disparan el callback `on_event_changed`; al salir se cancela con `unsubscribeToEvent`.
 
 ```bash
 docker run --rm --network host \
   -v $(pwd)/naoqi_pySketch/work:/app \
   -e PYTHONPATH=/app:/naoqi/pynaoqi-python2.7-2.1.4.13-linux64 \
-  pynaoqi:test python2.7 /app/pubsub_latency.py pub
+  pynaoqi:test python2.7 /app/subscribe_event.py
 ```
 
-Salida esperada del suscriptor:
+Salida esperada (extracto):
 ```
-[SUSCRIBED] example/latency/ts = 1733936400000000  latencia = 1250 us  (muestra 1)
-[SUSCRIBED] example/latency/ts = 1733936400500000  latencia = 980 us   (muestra 2)
+Conectado a ALMemory en 127.0.0.1:9559
+Suscrito a eventos de 'example/subscribe_event/demo' (callback nao_subscribe_event_callback.on_event_changed)
+Publicando en 'example/subscribe_event/demo' cada 2.0 s para disparar el evento.
+[PUBLISHED] example/subscribe_event/demo = 1
+[EVENTO] clave='example/subscribe_event/demo'  valor=1  mensaje='...'
 ...
-[STATS] ultimas 20 muestras: latencia_media = 1100.0 us, jitter = 150.0 us
-[RESUMEN] latencia_media = 1100.0 us
-[RESUMEN] latencia_min = 800 us
-[RESUMEN] latencia_max = 1400 us
-[RESUMEN] jitter (desv. est.) = 150.0 us
 ```
 
-### [![Ejemplo 4](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-4-albroker.yml) Ejemplo 4: ALBroker (modulos Python como servicios remotos)
+### Ejemplo 4: servicio remoto (ALBroker)
 
-**Enunciado del ejercicio:**
-
-El objetivo es comprender cómo NAOqi expone funcionalidad como servicios remotos.
-En NAOqi 2.1 el registro de módulos Python como servicios remotos se realiza a
-través del servicio directorio de `qi` (el mecanismo vigente; `ALBroker` y
-`ALModule` se conservan por compatibilidad). El alumno debe:
-
-1. Crear un módulo Python (`nao_broker_module.py`) con al menos dos métodos
-   públicos invocables de forma remota, por ejemplo:
-     - `saludar(nombre) -> str`: devuelve un saludo personalizado.
-     - `sumar(a, b) -> int`: devuelve la suma de dos enteros.
-2. Levantar un broker basado en `qi.Session` en el puerto `55555`
-   (`listenStandalone`) conectado al NAO virtual (`127.0.0.1:9559`) y registrar
-   el módulo con `registerService`, p. ej. `ModuloSaludo`.
-3. Desde un cliente separado, conectarse al servicio directorio del broker
-   (`qi.Session().connect("tcp://127.0.0.1:55555")`), obtener el servicio con
-   `session.service("ModuloSaludo")` y llamar a `saludar()` y `sumar()`.
-4. Publicar un valor en `ALMemory` desde el cliente (`raiseEvent`) para disparar
-   un evento que el módulo reciba mediante su callback (`onSaludoDisparado`),
-   verificando que la comunicación bidireccional funciona.
+**Descripción:** este repositorio **incluye una implementación funcional** del ejemplo 4 (`nao_broker_demo.py` + `nao_broker_module.py`) que sirve de **demostración** de cómo NAOqi expone funcionalidad como servicios remotos. En NAOqi 2.1 el registro de módulos Python como servicios remotos se realiza a través del servicio directorio de `qi` (el mecanismo vigente; `ALBroker` y `ALModule` se conservan por compatibilidad). El ejemplo registra `ModuloSaludo` con métodos remotos (`saludar`, `sumar`), escucha en el puerto `55555` (`listenStandalone`), y desde un cliente llama a los métodos y dispara un evento en ALMemory (`raiseEvent`).
 
 **Conceptos clave:**
-- El servicio directorio de `qi` es el punto de entrada que registra el módulo
-  Python como servicio remoto (sucesor del `ALBroker` clásico).
-- Los métodos públicos del objeto Python quedan expuestos como métodos remotos.
-- Otros procesos pueden invocarlos conectándose al puerto del broker y usando
-  `session.service(nombre_modulo)`.
-- El broker escucha en un puerto propio (`55555`) y se conecta al NAO en el
-  puerto `9559`.
-- En NAOqi 2.1 `insertData` no dispara eventos: para disparar un evento hay que
-  usar `raiseEvent`.
+- El servicio directorio de `qi` es el punto de entrada que registra el módulo Python como servicio remoto.
+- Los métodos públicos del objeto quedan expuestos como métodos remotos.
+- El broker escucha en un puerto propio (`55555`) y se conecta al NAO en `9559`.
+- En NAOqi 2.1 `insertData` no dispara eventos: para disparar un evento hay que usar `raiseEvent`.
 
-**1. Arranca el broker (registra el modulo en NAOqi):**
+**1. Arranca el broker:**
 
 ```bash
 docker run -d --name nao_broker --network host \
@@ -246,14 +310,7 @@ docker run -d --name nao_broker --network host \
   pynaoqi:test python2.7 /app/nao_broker_demo.py broker
 ```
 
-Salida esperada:
-```
-Broker escuchando en 0.0.0.0:55555, conectado a NAO 127.0.0.1:9559
-Modulo 'ModuloSaludo' registrado en el broker.
-Broker listo. Esperando llamadas de clientes. Ctrl+C para salir.
-```
-
-**2. Ejecuta el cliente (llama a los metodos remotos):**
+**2. Ejecuta el cliente:**
 
 ```bash
 docker run --rm --network host \
@@ -272,112 +329,19 @@ Conectado al modulo remoto 'ModuloSaludo' en el puerto 55555
 Cliente terminado.
 ```
 
-Y en los logs del broker se ve el modulo invocado y el evento recibido:
+Salida esperada del broker (`docker logs nao_broker`):
 ```
+Broker escuchando en 0.0.0.0:55555, conectado a NAO 127.0.0.1:9559
+Modulo 'ModuloSaludo' registrado en el broker.
+Broker listo. Esperando llamadas de clientes. Ctrl+C para salir.
 [MODULO] saludar('alumno') -> 'Hola, alumno!'
 [MODULO] sumar(21, 21) -> 42
 [EVENTO-BROKER] valor='evento desde ALBroker'
 ```
 
-## Multihilo / Multiproceso en NAOqi (ROS 2 vs NAOqi)
+### Ejemplo 5: multihilo con ALMemory
 
-NAOqi y ROS 2 gestionan la concurrencia de forma distinta. ROS 2 se basa en
-DDS + executores (single/multi-threaded) con callback groups; NAOqi se basa
-en el framework qi, ALBroker y ALMemory, donde los callbacks de eventos
-disparan en hilos propios del framework.
-
-### Figura 1: Multiproceso / multihilo en ROS 2
-
-```mermaid
-graph TD
-    subgraph NA["Nodo A"]
-        subgraph CGA1["Callback Group A1 [Mutuamente excluyente]"]
-            cbA1[Callback timer]
-            cbA2[Callback suscriptor]
-        end
-    end
-    subgraph NB["Nodo B"]
-        subgraph CGB1["Callback Group B1 [Reentrante]"]
-            cbB1[Callback servicio]
-            cbB2[Callback suscriptor]
-        end
-    end
-    EXEC[Executor MultiThreaded<br/>pool de hilos]
-    DDS[(DDS Middleware<br/>hilos de red)]
-
-    NA --> EXEC
-    NB --> EXEC
-    DDS --> NA
-    DDS --> NB
-    EXEC -.-> cbA1
-    EXEC -.-> cbA2
-    EXEC -.-> cbB1
-    EXEC -.-> cbB2
-
-    style EXEC fill:#f9f,stroke:#333
-    style DDS fill:#bbf,stroke:#333
-```
-
-**Puntos clave ROS 2:**
-- Cada `Nodo` puede tener uno o más `CallbackGroup`.
-- Un `Executor` (SingleThreaded o MultiThreaded) ejecuta los callbacks desde
-  su pool de hilos.
-- Los grupos **mutuamente excluyentes** no ejecutan dos callbacks del mismo
-  grupo a la vez; los **reentrantes** sí permiten concurrencia.
-- DDS mantiene hilos de red propios que entregan los mensajes al executor.
-
----
-
-### Figura 2: Multihilo en NAOqi
-
-```mermaid
-graph TD
-    subgraph NQ["NAOqi Framework (qi / ALBroker)"]
-        subgraph AB["ALBroker (puerto 55555)"]
-            Modulo[ModuloSaludo ALModule<br/>metodos remotos expuestos]
-        end
-        subgraph AM["ALMemory (ServiceDirectory + ALMemory :9559)"]
-            Evento[Evento example/multithread/contador]
-        end
-        HN[Hilo NAOqi 1<br/>callback on_event_changed]
-        HN2[Hilo NAOqi 2<br/>callback on_event_changed]
-    end
-    subgraph CT["Contenedor pynaoqi (Python 2.7 + GIL)"]
-        HP[Hilo publicador<br/>insertData cada 1 s]
-        HW[Hilo worker Python<br/>procesa cola + lock]
-        Cola[(Queue.Queue<br/>cola thread-safe)]
-    end
-
-    HP --> AM
-    AM --> Evento
-    Evento -.-> HN
-    Evento -.-> HN2
-    HN --> Cola
-    HN2 --> Cola
-    Cola --> HW
-    Modulo -.-> AB
-    AB -.-> AM
-
-    style NQ fill:#f9f,stroke:#333
-    style CT fill:#bbf,stroke:#333
-    style Cola fill:#bfb,stroke:#333
-```
-
-**Puntos clave NAOqi:**
-- `ALBroker` es el punto de entrada que registra módulos Python
-  (`ALModule`) en el servicio directorio de NAOqi.
-- Los callbacks de `ALMemory` (via `subscribeToEvent`) se invocan desde
-  **hilos internos de NAOqi**, no desde el hilo principal de Python.
-- Python 2.7 tiene un **GIL**, por lo que el estado compartido entre el
-  callback (hilo NAOqi) y el hilo worker debe protegerse con un `Lock`.
-- Lo recomendable es que el callback solo encole el evento y que un hilo
-  worker de Python lo procese, evitando trabajo pesado dentro del callback.
-
----
-
-### [![Ejemplo 5](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-5-multithread.yml/badge.svg?branch=main)](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/actions/workflows/ci-example-5-multithread.yml) Ejemplo 5: multihilo con ALMemory
-
-`nao_multiprocessing_demo.py` combina publicador, suscriptor y worker:
+`nao_multiprocessing_demo.py` combina publicador, suscriptor y worker con `Queue` y `Lock`:
 
 ```bash
 docker run --rm --network host \
@@ -386,7 +350,7 @@ docker run --rm --network host \
   pynaoqi:test python2.7 /app/nao_multiprocessing_demo.py
 ```
 
-Salida esperada:
+Salida esperada (extracto):
 ```
 Conectado a ALMemory en 127.0.0.1:9559
 Suscrito a eventos de 'example/multithread/contador'.
@@ -394,20 +358,16 @@ Multihilo NAOqi activo. Ctrl+C para salir.
 
 [PUBLISHER] example/multithread/contador = 1
 [WORKER] clave='example/multithread/contador' valor=1  (procesados=1, compartido=1)
-[PUBLISHER] example/multithread/contador = 2
-[WORKER] clave='example/multithread/contador' valor=2  (procesados=2, compartido=2)
 ...
-Total eventos procesados: N
-Ejemplo multihilo detenido.
 ```
 
-### Ejemplo 6: latencia y jitter con diferentes tamaños de payload
+Comparación con ROS 2 (callback groups y executor multihilo) en la Wiki, capítulo «Arquitectura» y «Pruebas automatizadas».
 
-**Nota:** este ejemplo **no tiene accion de GitHub Actions** asociada; ejecútalo manualmente.
+### Ejemplo 6: actividad pendiente
 
-El objetivo es observar el compromiso (trade-off) al cambiar el tamaño del paquete publicado en ALMemory: a mayor tamano de payload, mayor latencia y jitter.
+**Nota:** este ejemplo **no tiene acción de GitHub Actions** asociada; es una **actividad pendiente** para el alumnado.
 
-**1. Arranca el suscriptor de payloads:**
+El objetivo es observar el compromiso al variar el tamaño del paquete publicado en ALMemory (`example/payload/small`, `example/payload/medium`, `example/payload/large`). El script `pubsub_payload.py` permite ejecutarlo manualmente:
 
 ```bash
 docker run -d --name pubsub_payload_sub --network host \
@@ -416,8 +376,6 @@ docker run -d --name pubsub_payload_sub --network host \
   pynaoqi:test python2.7 /app/pubsub_payload.py sub
 ```
 
-**2. Arranca el publicador de payloads:**
-
 ```bash
 docker run --rm --network host \
   -v $(pwd)/naoqi_pySketch/work:/app \
@@ -425,86 +383,63 @@ docker run --rm --network host \
   pynaoqi:test python2.7 /app/pubsub_payload.py pub
 ```
 
-El publicador escribe en tres claves independientes (`example/payload/small`, `example/payload/medium`, `example/payload/large`) con strings de aproximadamente 10, 100 y 1000 bytes respectivamente. El suscriptor mide el intervalo de llegada y el jitter para cada clave, mostrando por pantalla la diferencia de comportamiento segun el tamano del paquete.
+La solución (workflow de CI, umbrales, evaluador y respuestas) **no** se incluye en este repositorio.
 
-Salida esperada del suscriptor (extracto):
-```
-[SUSCRIBED] example/payload/small (tamano=pequeno, len=20, muestra 1, llegada=850 us)
-[SUSCRIBED] example/payload/medium (tamano=mediano, len=110, muestra 1, llegada=1200 us)
-[SUSCRIBED] example/payload/large (tamano=grande, len=1010, muestra 1, llegada=2500 us)
-...
-[STATS] example/payload/small (tamano=pequeno): intervalo_medio=980.0 us, jitter=45.0 us
-[STATS] example/payload/medium (tamano=mediano): intervalo_medio=1020.0 us, jitter=110.0 us
-[STATS] example/payload/large (tamano=grande): intervalo_medio=1150.0 us, jitter=320.0 us
-```
+> **Aviso:** el docstring del script `pubsub_payload.py` sugiere una tendencia (a mayor tamaño de payload, mayor latencia y jitter), pero **esa relación debe ser medida por el alumnado**, no se presenta aquí como resultado. Los valores de salida del script son **ilustrativos** y no se han verificado en ejecución en este entorno.
 
 ### Limpieza
 
 ```bash
-docker stop virtual_nao pubsub_subscriber pubsub_latency_sub 2>/dev/null
-docker rm virtual_nao pubsub_subscriber pubsub_latency_sub 2>/dev/null
+docker stop virtual_nao pubsub_subscriber pubsub_latency_sub nao_broker 2>/dev/null
+docker rm virtual_nao pubsub_subscriber pubsub_latency_sub nao_broker 2>/dev/null
 ```
 
 ## Notas importantes
 
-- **Arquitectura:** el SDK NAOqi (`naoqi-amd64-2.1.4.13-linux64`) y la imagen base `python:2.7` son **solo amd64**, por lo que la imagen debe construirse con `--platform linux/amd64`. Construir para `arm64` no funcionará con estos binarios.
-- **Tarballs del SDK (Git LFS):** `naoqi-amd64-2.1.4.13.tar.bz2` (y `pynaoqi-*.tar.gz` en `naoqi_pySketch`) están rastreados por Git LFS (véase `.gitattributes`). Antes de construir, asegúrate de que los archivos binarios reales estén presentes en el árbol de trabajo (por ejemplo, `git lfs pull`). Los punteros comprometidos (~133 bytes) no son archivos válidos y la extracción con `tar` fallará.
-- **Base image:** `python:2.7` está basada en Debian buster (EOL); sus repositorios se movieron a `archive.debian.org`, lo cual ya está corregido en el `Dockerfile`.
-- **Sin hardware:** no se ejecuta el robot como daemon por defecto para evitar actuación sobre hardware físico. Los ejemplos se validan contra el contenedor `nao:test` corriendo en localhost.
+- **Arquitectura:** el SDK NAOqi (`naoqi-amd64-2.1.4.13-linux64`) y la imagen base `python:2.7` son **solo amd64**; construye siempre con `--platform linux/amd64`. Construir para `arm64` no funcionará.
+- **Tarballs del SDK (Git LFS):** `naoqi-amd64-2.1.4.13.tar.bz2` y `pynaoqi-*.tar.gz` están rastreados por Git LFS (véase `.gitattributes`). Asegúrate de tener los binarios reales (`git lfs pull`); los punteros (~133 bytes) no son válidos y la extracción con `tar` fallará.
+- **Base image:** `python:2.7` se apoya en Debian buster (EOL, *según los Dockerfiles y `PLAN.md`; pendiente de fuente primaria*); sus repositorios están en `archive.debian.org` (ya corregido en los `Dockerfile`).
+- **Sin hardware:** el contenedor NAO virtual arranca NAOqi dentro del contenedor, pero **no** se conecta a un robot físico; los ejemplos se validan contra el contenedor en localhost.
 
 ## Licencia y componentes de terceros
 
-El código propio de este repositorio (Dockerfiles, scripts de Python,
-ejemplos de publish/subscribe, `subscribeEvent`, `ALBroker`, multihilo y
-documentación) se distribuye bajo la [Licencia MIT](LICENSE).
+El código propio de este repositorio (Dockerfiles, scripts de Python, ejemplos y documentación) se distribuye bajo la [Licencia MIT](LICENSE).
 
-Este proyecto depende de componentes de terceros con condiciones propias:
-
-- **SDK NAOqi y pynaoqi** (Aldebaran / SoftBank Robotics): software
-  propietario distribuido únicamente en binario. Los tarballs se obtienen
-  mediante Git LFS y no son código abierto; su uso está sujeto a los términos
-  del fabricante. Este repositorio no los incluye ni los redistribuye como
-  fuente.
-- **`nao-publisher-template.py`**: template original de SkRobot /
-  SpecialK (Daniele Di Ottavio, Tetsuo-tek), distribuido bajo
-  **CC BY-NC-ND 4.0** (Atribución - No Comercial - Sin Obras Derivadas).
-  Se conserva únicamente como referencia; no se deriva código nuevo de él.
+Componentes de terceros con condiciones propias:
+- **SDK NAOqi y pynaoqi** (Aldebaran / SoftBank Robotics): software **propietario** distribuido solo en binario, obtenido mediante Git LFS; sujeto a los términos del fabricante.
+- **`nao-publisher-template.py`**: template original de SkRobot / SpecialK (Daniele Di Ottavio, Tetsuo-tek), bajo **CC BY-NC-ND 4.0**; se conserva solo como referencia. *(licencia pendiente de verificación contra fuente primaria — CP08)*
 
 ## Estructura del repositorio
 
 ```
-naoqi_virtual/          # Dockerfile y SDK del Nao virtual (puerto 9559)
+naoqi_virtual/          # Dockerfile y SDK del NAO virtual (puerto 9559)
 naoqi_pySketch/         # Dockerfile del entorno de desarrollo (pynaoqi, PySketch, pck)
   work/
     pubsub_publisher.py           # ejemplo 1: publicador de contador
     pubsub_subscriber.py          # ejemplo 1: suscriptor de contador
-    pubsub_latency.py             # ejemplo 2: medicion de latencia y jitter
-    nao_memory_callback.py        # modulo de callback para ejemplo 1
+    nao_memory_callback.py        # módulo de callback del ejemplo 1
+    pubsub_latency.py             # ejemplo 2: latencia y jitter
     subscribe_event.py            # ejemplo 3: subscribeToEvent (ALMemory)
-    nao_subscribe_event_callback.py  # modulo de callback para ejemplo 3
-    nao_broker_demo.py            # ejemplo 4: ALBroker (broker + cliente)
-    nao_broker_module.py          # modulo ALModule para ejemplo 4
+    nao_subscribe_event_callback.py  # módulo de callback del ejemplo 3
+    nao_broker_demo.py            # ejemplo 4: servicio remoto (broker + cliente)
+    nao_broker_module.py          # módulo ModuloSaludo del ejemplo 4
     nao_multiprocessing_demo.py   # ejemplo 5: multihilo con ALMemory
-    pubsub_payload.py               # ejemplo 6: latencia y jitter con diferentes payloads (sin CI)
+    pubsub_payload.py             # ejemplo 6: latencia y jitter por payload (sin CI, pendiente)
     nao-publisher-template.py     # template original de SkRobot
-boost/                  # librerias boost 1.55 para runtime de NAOqi
-Dockerfile
-README.md               # este archivo (landing, espanol)
-README.es.md            # copia en espanol (mantenida por compatibilidad)
-PLAN.md                 # plan y evidencia de verificacion
+  boost/                  # librerías boost 1.55 para el runtime de NAOqi
+  Dockerfile
+README.md               # este archivo (landing, español)
+README.es.md            # copia en español (compatibilidad)
+PLAN.md                 # plan y evidencia de verificación
+LICENSE                 # licencia MIT del código propio
 .gitignore
 ```
 
-## Contexto académico
+## Referencias y Wiki
 
-Este repositorio se utiliza para las prácticas de **middleware para el diseño de
-software en robots** del máster universitario en **Robótica e Inteligencia
-Artificial (MU-Robotica e Inteligencia Artificial)** de la
-[Universidad de León](https://www.unileon.es/estudiantes/oferta-academica/masteres/mu-robotica-e-inteligencia-artificial/plan-estudios?id=1751007&cursoa=2026&te=M).
-
-Los ejemplos cubren publish/subscribe con ALMemory, suscripción a eventos
-(`subscribeToEvent`), ALBroker con módulos Python remotos y modelos de
-concurrencia (multihilo con locks y colas), comparados con ROS 2.
+- Wiki del proyecto: [`Docker-virtualNao-PyNaoqi.wiki`](https://github.com/fjrodl/Docker-virtualNao-PyNaoqi/wiki) — introducción, arquitectura, CI/CD, GitHub Actions, contenedores, pruebas, Continuous Performance Testing, Quality Gates, ciberseguridad, cadena de suministro, DevSecOps en robótica, software legado, actividades docentes, glosario y referencias.
+- Documentación oficial de NAOqi/PyNAOqi (Aldebaran/SoftBank): disponible en los portales del fabricante (consulta su vigencia).
+- [Git LFS](https://git-lfs.github.com/) · [Docker buildx](https://docs.docker.com/build/building/multi-platform/) · [GitHub Actions](https://docs.github.com/actions).
 
 <p align="center">
   <a href="https://www.unileon.es/universidad/identidad-visual-corporativa">
